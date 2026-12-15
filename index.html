@@ -8160,6 +8160,7 @@ window.__compat.briefSimulate = function(nPerGenre){
         });
         sel.moodId = g.mood; sel.styleId = g.style;
         briefHarmonizeSel(sel, g.id, schemeIdx, {});
+        schemeIdx = sel.brief.scheme; /* 回读调和后的有效方案（方案层冲突时已换方案） */
         var physics = checkBriefPhysics(sel);
         var material = checkSelection(sel).filter(function(c){ return c.cat.indexOf("brief-")!==0; });
         var eff = effBriefFrom(g.id, schemeIdx, {});
@@ -9663,6 +9664,10 @@ drawMaterialsForGenre = function(){
   res.sel.moodId = state.mood; res.sel.styleId = state.style;
   var harm = briefHarmonizeSel(res.sel, briefState.genre, briefState.scheme, fixed);
   if (harm.moodChanged){ state.mood = harm.moodChanged; syncChips("moods", state.mood); }
+  /* 调和因方案层冲突换了方案时同步 UI 状态，否则生成仍按旧方案 */
+  if (harm.schemeChanged != null && harm.schemeChanged !== briefState.scheme){
+    briefState.scheme = harm.schemeChanged; briefState.over = {}; renderBriefUI();
+  }
   applySel(res.sel);
   var eff = effBrief();
   var notes = [];
@@ -9775,6 +9780,7 @@ window.__compat.briefSimulate = function(nPerGenre){
         if (!sel.expr){ sel.exprLevel = "natural"; sel.exprGaze = "keep"; }
         sel.moodId = g.mood; sel.styleId = g.style;
         briefHarmonizeSel(sel, g.id, schemeIdx, {});
+        schemeIdx = sel.brief.scheme; /* 回读调和后的有效方案（方案层冲突时已换方案） */
         var physics = checkBriefPhysics(sel);
         var material = checkSelection(sel).filter(function(c){ return c.cat.indexOf("brief-") !== 0; });
         var eff = effBriefFrom(g.id, schemeIdx, {});
@@ -11250,6 +11256,7 @@ window.__compat.realismSimulate = function(nPerGenre){
         if (!sel.expr){ sel.exprLevel = "natural"; sel.exprGaze = "keep"; }
         sel.moodId = g.mood; sel.styleId = g.style;
         briefHarmonizeSel(sel, g.id, schemeIdx, {});
+        schemeIdx = sel.brief.scheme; /* 回读调和后的有效方案（方案层冲突时已换方案） */
         sel.subject = subject; sel.sceneText = "";
         var confs = checkSelection(sel);
         var realism = confs.filter(function(c){ return c.cat && c.cat.indexOf("realism-") === 0; });
@@ -13639,11 +13646,14 @@ buildBriefLayers = function(p, eff, opts){
   var stillCtx = /老人|品茶|静坐|沉思|elderly|drinking tea/i.test(subj);
   layers.forEach(function(l){
     if (cityCtx){
-      l.en = l.en.replace(/A strong earthly silhouette against the galactic core\.?\s*/gi, "")
+      /* 造型层 form 子句整句就是银河剪影时换成城市天际线剪影，不整句删除留空层 */
+      l.en = l.en.replace(/A strong earthly silhouette against the galactic core/gi,
+                           "A strong skyline silhouette against the deep night sky")
                  .replace(/Pinpoint stars, galactic dust lanes and a crisp silhouette edge,?\s*/gi, "City light texture and wet-surface detail, ")
                  .replace(/the Milky Way core filling the background sky/gi, "the city skyline under a deep night sky")
                  .replace(/under a moonless sky with the Milky Way overhead/gi, "under a deep night sky");
-      l.cn = l.cn.replace(/[^，。]*银河[^，。]*[，。]?/g, "").replace(/[^，。]*星空[^，。]*[，。]?/g, "");
+      l.cn = l.cn.replace(/强有力的大地剪影对银河核心/g, "强有力的城市天际线剪影对深沉夜空")
+                 .replace(/[^，。]*银河[^，。]*[，。]?/g, "").replace(/[^，。]*星空[^，。]*[，。]?/g, "");
       l.tag = (l.tag || "").replace(/Milky Way[^,]*/gi, "night sky");
     }
     if (stillCtx){
@@ -14335,7 +14345,9 @@ function v9gSemanticConfs(sel){
   /* 影子斜切构图需要硬光 */
   if (sel.composition && /影子斜切|shadow cutting/i.test(v9Txt(sel.composition))){
     var hardLight = (sel.light && /硬光|直射|闪光|聚光|hard|direct|spotlight|flash/i.test(v9Txt(sel.light))) ||
-      (scheme && /硬光|直射|hard|direct sun|spotlight/i.test(scheme.light.n[0] + scheme.light.n[1]));
+      (scheme && /硬光|直射|hard|direct sun|spotlight/i.test(scheme.light.n[0] + scheme.light.n[1])) ||
+      /* 命名灯光法接管光线层时，硬质灯光法（q:"hard"）同样能投长影 */
+      (ctx.eff && ctx.eff.namedLight && ctx.eff.namedLight.q === "hard");
     if (!hardLight)
       push("composition", "light", "构图冲突：构图「" + sel.composition.name + "」需要硬光投下的长影，当前光源投不出这种影子。换构图，或换硬光。",
         "composition", "semantic-comp-shadow-hardlight", ["composition","light","brief"], "换构图");
@@ -16141,13 +16153,25 @@ function v12ListFor(kind){
   return kind === "namedLight" ? NAMED_LIGHTS : kind === "film" ? FILMS : LENS_FX;
 }
 function v12CompatibleItems(sel, kind){
+  /* 基线取补抽前（素材光影/影调未清）的冲突集；探针按补抽后状态构造
+     （命名灯光法清素材光影、胶片清素材影调），候选不得引入基线外的新冲突。
+     否则清掉硬光素材后影子斜切构图等冲突会在补抽后才冒出来、无人拦截。 */
+  var baseCats = {};
+  checkSelection(sel).forEach(function(c){ baseCats[c.cat] = (baseCats[c.cat] || 0) + 1; });
   return v12ListFor(kind).filter(function(it){
     var test = JSON.parse(JSON.stringify(sel.brief || {}));
     test.over = test.over || {};
     test.over[kind] = it.id;
     var probe = {}; for (var k in sel) probe[k] = sel[k];
     probe.brief = test;
-    return !v12Conflicts(probe).some(function(c){ return c.b === kind; });
+    if (kind === "namedLight") probe.light = null;
+    if (kind === "film") probe.grade = null;
+    if (v12Conflicts(probe).some(function(c){ return c.b === kind; })) return false;
+    var cats = {};
+    return !checkSelection(probe).some(function(c){
+      cats[c.cat] = (cats[c.cat] || 0) + 1;
+      return cats[c.cat] > (baseCats[c.cat] || 0);
+    });
   });
 }
 function v12RandomCompatible(sel, kind, excludeCurrent){
@@ -16171,9 +16195,8 @@ function v12RandomPickAll(force){
     if (dupKind && sel[dupKind] && xState.locks[dupKind]){
       delete briefState.over[kind]; return;
     }
-    var probe = buildSelFromUI();
-    if (dupKind) probe[dupKind] = null;
-    var it = v12RandomCompatible(probe, kind, false);
+    /* 传补抽前 sel 作基线，探针内的清光/清影调由 v12CompatibleItems 构造 */
+    var it = v12RandomCompatible(sel, kind, false);
     if (it){
       if (dupKind && sel[dupKind]){
         pickState[dupKind].id = null;
@@ -16767,6 +16790,61 @@ if ($("reviewImgRemove")) $("reviewImgRemove").onclick = function(){
   $("reviewFile").value = "";
 };
 
+/* ---------- 8b. 随机调和补漏：方案层冲突换方案 ----------
+   方案与主体语义冲突（semantic-scheme-*：时段/室内外/城市网格对自然主体等）
+   靠换素材清不掉——冲突方只有方案本身。此前只有 UI 的 drawMaterials 包装器
+   会试遍同门类方案调和，模拟路径（v12Simulate 等）直接调 briefHarmonizeSel
+   绕过了它，残余冲突因此只在模拟里出现。把同一调和下沉到 briefHarmonizeSel：
+   素材调和后仍有方案层冲突时，试遍同门类其余方案，取方案层冲突最少
+   （并列取总冲突最少、再并列保留原方案）的一套，在新方案下重新调和素材，
+   并以 r.schemeChanged / sel.brief.scheme 告知调用方回读有效方案。
+   手动选方案不走这里（不调 briefHarmonizeSel），冲突仍逐项报告供一键换方案。 */
+var _briefHarmonizeV12Prev = briefHarmonizeSel;
+briefHarmonizeSel = function(sel, genreId, schemeIdx, fixed){
+  var r = _briefHarmonizeV12Prev(sel, genreId, schemeIdx, fixed);
+  var g = briefGenre(genreId);
+  if (!g || g.schemes.length < 2 || !sel.brief) return r;
+  function schemeConfCount(){
+    return checkSelection(sel).filter(function(c){
+      return c.cat && c.cat.indexOf("semantic-scheme-") === 0;
+    }).length;
+  }
+  var curScheme = schemeConfCount();
+  if (!curScheme) return r;
+  var savedOver = sel.brief.over || {};
+  /* 候选方案须在各自方案下重新调和素材再计数：原方案下调和出的素材
+     （如夜晚场景）可能让另一套方案新犯时段冲突，只换方案不换素材会误判无解 */
+  function snapshot(){
+    var s = {}; for (var k in sel) s[k] = sel[k]; return s;
+  }
+  function restore(s){
+    for (var k in sel) if (!(k in s)) delete sel[k];
+    for (var k2 in s) sel[k2] = s[k2];
+  }
+  var baseSnap = snapshot();
+  var best = { idx:schemeIdx, scheme:curScheme, total:checkSelection(sel).length,
+               state:baseSnap, moodChanged:r.moodChanged };
+  for (var i = 0; i < g.schemes.length; i++){
+    if (i === schemeIdx) continue;
+    restore(baseSnap);
+    var ri = _briefHarmonizeV12Prev(sel, genreId, i, fixed);
+    sel.brief = { genre:genreId, scheme:i, over:savedOver };
+    var sc = schemeConfCount();
+    if (sc > best.scheme) continue;
+    var tot = checkSelection(sel).length;
+    if (sc < best.scheme || tot < best.total){
+      best = { idx:i, scheme:sc, total:tot, state:snapshot(),
+               moodChanged:ri && ri.moodChanged };
+      if (best.scheme === 0 && best.total === 0) break;
+    }
+  }
+  restore(best.state);
+  sel.brief = { genre:genreId, scheme:best.idx, over:savedOver };
+  if (best.moodChanged) r.moodChanged = best.moodChanged;
+  if (best.idx !== schemeIdx) r.schemeChanged = best.idx;
+  return r;
+};
+
 /* ---------- 9. 验证接口：随机回归（带主体/空主体分开）+ 回喂示例 ---------- */
 function v12Simulate(nPerGenre){
   nPerGenre = nPerGenre || 10;
@@ -16790,14 +16868,16 @@ function v12Simulate(nPerGenre){
         });
         sel.moodId = g.mood; sel.styleId = g.style; sel.ratio = g.ratio;
         briefHarmonizeSel(sel, g.id, schemeIdx, {});
+        schemeIdx = sel.brief.scheme; /* 回读调和后的有效方案（方案层冲突时已换方案） */
         sel.brief = { genre:g.id, scheme:schemeIdx, over:{} };
         sel.ratio = g.ratio;
         [["namedLight",0.65],["film",0.55],["lensFx",0.3]].forEach(function(pair){
           if (Math.random() > pair[1]) return;
-          if (pair[0] === "namedLight") sel.light = null;
-          if (pair[0] === "film") sel.grade = null;
+          /* 先以补抽前状态算兼容池（探针内清光/清影调），抽中后再清对应素材 */
           var pool = v12CompatibleItems(sel, pair[0]);
           if (!pool.length) return;
+          if (pair[0] === "namedLight") sel.light = null;
+          if (pair[0] === "film") sel.grade = null;
           sel.brief.over[pair[0]] = pool[Math.floor(Math.random() * pool.length)].id;
           picked[pair[0]]++;
         });
