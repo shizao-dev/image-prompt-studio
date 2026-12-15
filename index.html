@@ -5093,6 +5093,9 @@ fixConflict = function(fix){
 /* ---------- 8. 解剖护栏：人物提示词按模型格式自动加入 ---------- */
 function isPersonPrompt(p){
   if (!p) return false;
+  /* 主体类型已明确是人像时直接认人：男士/运动员等名词不在人物名词表里，
+     只靠名词判定会漏掉微生理注入与解剖护栏 */
+  if (["female","male","group","child"].indexOf(p.subjectType) > -1) return true;
   if (p.pose || selItem("outfit") || selItem("hair") || selItem("expr")) return true;
   if (xState.charOn && ($("charFeat") && $("charFeat").value.trim())) return true;
   return subjectHasPersonNoun(p.subjectRaw) || /\b(woman|man|girl|boy|lady|person|model|female|male)\b/i.test(p.subjectEn || "");
@@ -10346,21 +10349,46 @@ buildBriefLayers = function(p, eff, opts){
       appendEn(layer("styling"), "makeup softened and slightly worn by the rain", "; ");
       appendCn(layer("styling"), "妆容被雨水冲淡略显斑驳");
     }
-    /* 不完美细节注入质感层 */
+    /* 不完美细节注入质感层。微生理与拍摄瑕疵不进质感层：质感层后续会被
+       精简层按条数裁剪（只留 1–2 条），混在里面会被删掉，出现率归零。
+       两者改走造型层 / 光学层固定注入，精简层不碰这两类。 */
     var count = level === "polished" ? 1 : level === "natural" ? 2 : (ctx.person ? 4 : 3);
-    var details = v7PickDetails(ctx, count);
+    var details = v7PickDetails(ctx, count + 2).filter(function(d){
+      return d.cat !== "micro" && d.cat !== "camera";
+    }).slice(0, count);
     if (level === "polished")
       details = details.filter(function(d){ return d.cat === "skin" || d.cat === "clothing" || d.cat === "light"; }).slice(0, 1);
     details.forEach(function(d){
       appendEn(layer("texture"), d.en);
       appendCn(layer("texture"), d.cn);
     });
-    /* 人像非精致档：保证一条微生理间隙细节，真人感不靠磨皮靠瞬间 */
-    if (ctx.person && level !== "polished" && !details.some(function(d){ return d.cat === "micro"; })){
+    /* 人像非精致档：微生理间隙细节固定注入造型层，保证每条都带一条，
+       真人感不靠磨皮靠瞬间 */
+    if (ctx.person && level !== "polished"){
       var microPool = REALISM_DETAILS.filter(function(d){ return d.cat === "micro"; });
       var micro = microPool[v7Hash(ctx.seed + "|micro") % microPool.length];
       appendEn(layer("styling"), micro.en);
       appendCn(layer("styling"), micro.cn);
+    }
+    /* 纪实档：真实拍摄瑕疵固定注入光学层，保证每条都带一条。
+       手机前置广角拉伸只在街头 / 广角 / 自拍语境成立，其余语境
+       只用构图偏轴对焦柔焦、平台压缩柔感，避免影棚人像冒出手机前置。 */
+    if (level === "candid"){
+      var selfieCtx = eff.genre.id === "street" || eff.shot === "wide" ||
+        (eff.focal && eff.focal <= 28) ||
+        /自拍|selfie/i.test(((p && p.subjectRaw) || "") + " " + ((p && p.sceneRaw) || "") +
+          " " + ((p && p.poseCn) || "") + " " + ((p && p.poseEn) || ""));
+      var camPool = REALISM_DETAILS.filter(function(d){
+        if (d.cat !== "camera") return false;
+        if (d.person && !ctx.person) return false;
+        if (/phone front camera/.test(d.en) && !selfieCtx) return false;
+        return true;
+      });
+      if (camPool.length){
+        var cam = camPool[v7Hash(ctx.seed + "|camera") % camPool.length];
+        appendEn(layer("optics"), cam.en);
+        appendCn(layer("optics"), cam.cn);
+      }
     }
   }
   /* 黑白影调素材 × 饱和方案色彩：色彩层改写为灰阶表述（变体换影调时也成立） */
@@ -15606,7 +15634,11 @@ buildBriefLayers = function(p, eff, opts){
     var keep = (typeof realismLevel === "function" && realismLevel() === "candid") ? 2 : 1;
     var found = [];
     REALISM_DETAILS.concat(typeof REALISM_PAINT_DETAILS !== "undefined" ? REALISM_PAINT_DETAILS : [])
-      .forEach(function(d){ if (tex.en.indexOf(d.en) > -1) found.push(d); });
+      .forEach(function(d){
+        /* 微生理 / 拍摄瑕疵走造型 / 光学层固定注入，精简层永不裁剪这两类 */
+        if (d.cat === "micro" || d.cat === "camera") return;
+        if (tex.en.indexOf(d.en) > -1) found.push(d);
+      });
     found.slice(keep).forEach(function(d){
       tex.en = tex.en.replace(", " + d.en, "").replace(d.en + ", ", "").replace(d.en, "");
       tex.cn = tex.cn.replace("，" + d.cn, "").replace(d.cn + "，", "").replace(d.cn, "");
