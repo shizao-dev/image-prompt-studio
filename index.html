@@ -2216,8 +2216,8 @@ syncModels(); generate();
 <script>
 /* ================= 扩展包：检查 / 图中文字 / 变体 / 收藏 / 新模型 / 锁定 / 色板镜头 / 参数 / 负面改写 / 对比 ================= */
 MODELS.gemini = { name:"Gemini Nano Banana", sub:"Google · 自然语言 / 真实摄影", tag:"编辑与一致性强", lang:"英文段落",
-note:"<b>Gemini Nano Banana：</b>Google 的图像模型，偏好<b>自然语言段落</b>和真实摄影描述，多图参考与局部编辑指令理解好；没有负面词框，排除内容改写为正面表述；<b>比例在 Gemini 界面里设置</b>，本工具会在参数说明里提醒。",
-struct:["自然连贯的英文段落，不堆标签和参数","真实摄影感：镜头、光线、材质写具体","比例在生成界面里另选，排除内容用正面表述"]};
+note:"<b>Gemini Nano Banana：</b>按 Google 官方指南校准：写<b>叙事场景</b>而非关键词堆叠（主体→动作→地点→构图→风格），真实感用摄影简报交代相机/镜头/胶片/光线/不完美质感；排除内容优先正面表述，仅对 logo、水印、多余文字用明确禁止；颜色给 <b>HEX 色值</b>、图中文字引号写原文并注明角色；多图参考要<b>逐张标注分工</b>（人物/色板/道具/地点）并说明不要照搬什么，编辑时每轮只改一处、句末加 keep 句锁定其余；<b>比例在 Gemini 界面里设置</b>。",
+struct:["叙事段落：主体 → 动作 → 地点 → 构图 → 风格，不堆标签","摄影简报写具体：相机、镜头、胶片、单一光源、不完美质感","颜色用 HEX，文字引号原文+角色；参考图逐张标注分工，编辑加 keep 句"]};
 MODELS.ideogram = { name:"Ideogram", sub:"文字排版专长 · 风格预设", tag:"海报文字最强", lang:"英文段落",
 note:"<b>Ideogram：</b>以<b>画面文字与排版</b>见长，提示词用英文段落，画面里要出现的文字务必用<b>引号写出原文</b>；可在参数面板选风格类型（Style），Magic Prompt 建议在 Ideogram 界面里打开；没有传统负面词框，排除内容改写为正面表述。",
 struct:["英文段落描述画面，文字用引号写原文","海报类需求把标题、副标题和版式位置写清","风格类型在下方参数面板选，比例在界面里选"]};
@@ -2302,7 +2302,7 @@ h+="<div class='pp-row'><label>风格类型 Style</label><select id='pmIdeoStyle
 +"<button class='toggle-btn' id='pmMagic' type='button' aria-pressed='"+(pState.ideoMagic?"true":"false")+"'>Magic Prompt 建议开启</button></div>"
 +"<div class='pp-note'>风格类型与 Magic Prompt 是 Ideogram 界面里的开关，会写进下方参数说明，照着设置即可。</div>"+seedRow;
 } else if(mk==="gemini"){
-h+="<div class='pp-note'>Nano Banana 要点：比例 "+state.ratio+" 请在 Gemini 界面里设置；支持多图参考与局部编辑，角色卡的参考说明会一并拼入。</div>"+seedRow;
+h+="<div class='pp-note'>Nano Banana 要点（官方指南）：比例 "+state.ratio+" 在 Gemini 界面设置；多图参考逐张标注分工并写明不要照搬什么；局部编辑每轮只改一处、句末加 keep 句锁定其余，变体从定稿母版分叉 1–2 跳、最后再放大；文字密集或版式复杂时界面有思考等级就选高。</div>"+seedRow;
 } else if(mk==="qwen"){
 h+="<div class='pp-note'>Qwen-Image 要点：画面文字用引号写原文（左侧「图中文字」），中文文字渲染最准；尺寸按 "+state.ratio+" 在界面选择。</div>"+seedRow;
 } else if(mk==="seedream"){
@@ -2353,7 +2353,7 @@ g+=". "+(p.q.enS.charAt(0).toUpperCase()+p.q.enS.slice(1))+", with photorealisti
 if(rw.posEn.length) g+=" Keep the result clean and refined: "+rw.posEn.join("; ")+".";
 if(rw.bad.length) g+=" Avoid: "+cleanEn(translate(rw.bad.join("，"))).text+".";
 result=g.replace(/\s+/g," ");
-params=["比例 "+state.ratio+" 请在 Gemini 界面里设置（本提示词已按该构图描述）","多图参考 / 局部编辑：把参考说明写进主体或角色卡，Nano Banana 会按指令编辑"];
+params=["比例 "+state.ratio+" 请在 Gemini 界面里设置（本提示词已按该构图描述）","多图参考逐张标注分工（人物/色板/道具/地点）并写明不要照搬什么；编辑每轮只改一处、句末加 keep 句"];
 }
 else if(state.model==="ideogram"){
 var t=p.subjectEn||"A scene"; if(p.sceneEn) t+=", set in "+p.sceneEn; t+=". ";
@@ -2410,6 +2410,7 @@ return "画面文字：「"+t+"」"+pos+(font? "，采用"+font+"字体": "")+(c
 function paletteObj(){ if(!xState.palette) return null; return PALETTES.find(function(x){return x.id===xState.palette;})||null; }
 function fragPaletteEN(hexOnly){
 var pal=paletteObj(); if(!pal) return "";
+if(hexOnly==="named") return "Color palette: "+pal.colors.map(function(c){return c[1]+" ("+c[2]+")";}).join(", ")+".";
 if(hexOnly) return "Color palette: "+pal.colors.map(function(c){return c[2];}).join(", ")+".";
 return "Color palette dominated by "+pal.colors.map(function(c){return c[1];}).join(", ")+".";
 }
@@ -7425,6 +7426,7 @@ function briefDialectNote(mk){
   if (mk==="mj") return "Midjourney 方言：英文短语逗号分隔，参数 --ar/--v/--no 收尾";
   if (mk==="sd") return "Stable Diffusion 方言：英文标签，重要在前，负面词独立成框";
   if (CN_MODELS[mk]) return MODELS[mk].name+" 方言：中文段落，九层依次交代";
+  if (mk==="gemini") return "Nano Banana 方言：叙事英文段落（主体→动作→地点→构图→风格），HEX 色值、文字引号原文，句末 keep 句锁一致性";
   if (mk==="universal") return "通用方言：中文段落 + 英文标签双版";
   return MODELS[mk].name+" 方言：自然连贯的英文段落，重要在前";
 }
@@ -7440,7 +7442,7 @@ function briefParamsFor(mk){
   if (mk==="zimage") return ["Z-Image Turbo 参考：Steps 8–9 · CFG 0–1，出图快、基本不用负面词","Base 版如需排除内容，可另配负面词：blurry, low quality, deformed"];
   if (mk==="krea") return ["Krea 没有参数和负面词框，比例 "+state.ratio+" 请在 Krea 界面里另选","换气质优先换布光/焦段/影调变体，比堆形容词有效"];
   if (mk==="moss") return ["多主体时在主体框里把位置关系写清","比例 "+state.ratio+" 在生成界面里另选，本提示词已按该构图描述"];
-  if (mk==="gemini") return ["比例 "+state.ratio+" 请在 Gemini 界面里设置","多图参考 / 局部编辑：把参考说明写进主体或角色卡"];
+  if (mk==="gemini") return ["比例 "+state.ratio+" 请在 Gemini 界面里设置","多图参考逐张标注分工并写明不要照搬什么；编辑每轮只改一处、句末加 keep 句锁定其余","变体从定稿母版分叉 1–2 跳、最后再放大；文字密集时思考等级选高（如界面提供）"];
   if (mk==="ideogram") return ["风格类型 Style："+pState.ideoStyle+(pState.ideoMagic?" · Magic Prompt：建议在 Ideogram 界面打开":""),"画面文字用英文引号写出原文"];
   if (mk==="seedream") return ["中文结构化描述，比例 "+state.ratio+" 在豆包界面里选择","画面文字用引号写出原文，中文排版更准"];
   if (mk==="dalle") return ["比例已写进提示词；排除内容用正面句子表达"];
@@ -7489,7 +7491,7 @@ generate = function(){
   var person = isPersonPrompt(p);
   var palEn = "", palCn = "";
   if (xState.palette){
-    palEn = fragPaletteEN(mk==="flux");
+    palEn = fragPaletteEN(mk==="gemini" ? "named" : mk==="flux");
     palCn = fragPaletteCN();
   }
   var layers = buildBriefLayers(p, eff, { person:person, lightItem:selItem("light"),
@@ -7572,6 +7574,7 @@ generate = function(){
       } else sentences.push(briefCap(l.en.replace(/\.$/,"")) + ".");
     });
     if (anat) sentences.push(anat.enSentence);
+    if (mk==="gemini") sentences.push("Keep the subject's identity and proportions, the camera angle, and the scene geometry consistent throughout; render any quoted in-image text exactly as written, with no extra text, no logos, and no watermarks.");
     if (ratioInPrompt) sentences.push("Composed in a " + state.ratio + " aspect ratio.");
     if (rw.posEn.length) sentences.push("Keep the result clean and refined: " + rw.posEn.join("; ") + ".");
     if (rw.bad.length){
